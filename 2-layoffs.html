@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global tech layoffs analysis — Mohamed Ibrahem</title>
+<meta name="description" content="A SQL case study by Mohamed Ibrahem: cleaning a global layoffs dataset in MySQL (duplicates, blanks, standardising) and exploring it for insights on industries, countries and funding.">
+<meta name="author" content="Mohamed Ibrahem">
+<meta property="og:title" content="Global tech layoffs analysis — Mohamed Ibrahem">
+<meta property="og:description" content="Cleaning and exploring a global layoffs dataset in MySQL.">
+<meta property="og:type" content="article">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317505c'/%3E%3Ctext x='32' y='42' font-family='Georgia,serif' font-size='26' fill='%23f8f6f2' text-anchor='middle'%3EMI%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --paper:#f8f6f2;
+    --surface:#ffffff;
+    --ink:#14181c;
+    --muted:#5c666e;
+    --line:#e4ded5;
+    --accent:#17505c;
+    --accent-soft:#e7efee;
+    --serif:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font-family:var(--sans);font-size:17px;line-height:1.62;
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  }
+  .wrap{max-width:1060px;margin:0 auto;padding:0 32px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline;text-underline-offset:3px}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+
+  /* top bar */
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    background:rgba(248,246,242,.88);backdrop-filter:saturate(140%) blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar .wrap{display:flex;align-items:center;justify-content:space-between;height:58px;gap:20px}
+  .brand{font-family:var(--serif);font-size:17px;letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
+  .topnav{display:flex;align-items:center;gap:22px;font-size:14px}
+  .topnav a{color:var(--muted)}
+  .topnav a:hover{color:var(--ink);text-decoration:none}
+  .topnav .mail{color:var(--accent);font-weight:600}
+
+  /* hero */
+  .hero{padding:clamp(52px,8vw,104px) 0 clamp(40px,6vw,72px)}
+  .hero-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr);gap:clamp(28px,5vw,80px);align-items:end}
+  .glance{margin:0;border-top:1px solid var(--line)}
+  .glance div{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:13px 0;border-bottom:1px solid var(--line)}
+  .glance dt{color:var(--muted);font-size:12px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+  .glance dd{margin:0;text-align:right;font-size:15px;line-height:1.4}
+  .kicker{
+    font-size:12px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--accent);font-weight:600;margin:0 0 20px;
+  }
+  h1{
+    font-family:var(--serif);font-weight:400;
+    font-size:clamp(44px,7.4vw,80px);line-height:.96;letter-spacing:-.025em;
+    margin:0 0 22px;
+  }
+  .lede{font-size:clamp(18px,2.1vw,21px);line-height:1.5;color:#2c343a;max-width:34ch;margin:0}
+  .lede strong{font-weight:600;color:var(--ink)}
+  .meta{margin:18px 0 0;color:var(--muted);font-size:15.5px;max-width:52ch}
+  .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+  .btn{
+    display:inline-block;padding:12px 20px;border-radius:999px;font-size:14.5px;font-weight:600;
+    border:1px solid var(--accent);color:var(--accent);background:transparent;transition:background .15s,color .15s;
+  }
+  .btn:hover{background:var(--accent);color:#fff;text-decoration:none}
+  .btn.solid{background:var(--accent);color:#fff}
+  .btn.solid:hover{background:#103d47;border-color:#103d47}
+
+  /* sections */
+  section[id],div[id]{scroll-margin-top:72px}
+  .sec{padding:clamp(46px,6.5vw,78px) 0}
+  .sec + .sec{border-top:1px solid var(--line)}
+  .sec-head{display:flex;align-items:baseline;gap:18px;margin-bottom:clamp(28px,4vw,42px)}
+  .num{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.06em}
+  h2{font-family:var(--serif);font-weight:400;font-size:clamp(26px,3.4vw,36px);letter-spacing:-.015em;margin:0}
+  .rule{flex:1;height:1px;background:var(--line);transform:translateY(-4px)}
+
+  .about p{margin:0 0 18px;max-width:66ch;font-size:18px}
+  .about p:last-child{margin-bottom:0}
+  .about .aside{color:var(--muted);font-size:16px}
+
+  /* projects */
+  .proj-grid{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+  .card{
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    overflow:hidden;display:flex;flex-direction:column;
+    transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease;
+  }
+  .card:hover{box-shadow:0 10px 30px rgba(20,24,28,.07);transform:translateY(-2px);border-color:#d5cec3}
+  .shot{display:block;border-bottom:1px solid var(--line);background:#f2f4f6;overflow:hidden}
+  .shot img{display:block;width:100%;height:auto}
+  .card-body{padding:22px 24px 24px;display:flex;flex-direction:column;flex:1}
+  .tags{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+  .tag{
+    font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;
+    color:var(--accent);background:var(--accent-soft);padding:4px 9px;border-radius:999px;
+  }
+  .card h3{font-size:19.5px;line-height:1.3;margin:0 0 8px;letter-spacing:-.01em}
+  .card p{margin:0 0 16px;color:#3c454c;font-size:15.5px;line-height:1.55}
+  .po{margin:0 0 16px;padding:12px 0 0;border-top:1px solid var(--line);font-size:14.5px;line-height:1.5;color:#3c454c}
+  .po b{display:inline-block;min-width:68px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+  .po span{display:block;margin-bottom:4px}
+  .links{display:flex;flex-wrap:wrap;gap:16px;font-size:14.5px;font-weight:600;margin-top:auto}
+  .links a::after{content:"\00a0\2197";font-weight:400}
+
+  .wide{
+    margin-top:26px;background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    display:grid;grid-template-columns:1fr 1fr;overflow:hidden;
+  }
+  .wide .card-body{padding:28px 28px 30px}
+  .code{
+    background:#0f1e25;color:#dfe8ea;padding:24px 24px 26px;overflow-x:auto;
+    font-family:var(--mono);font-size:12.5px;line-height:1.65;
+  }
+  .code .cap{
+    display:block;font-family:var(--sans);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    color:#7e959c;margin-bottom:14px;
+  }
+  .code pre{margin:0;font:inherit;white-space:pre}
+  .code .kw{color:#7fd1c4}
+  .code .fn{color:#f0c987}
+  .code .cm{color:#6b838b}
+
+  /* skills */
+  .skills{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+  .skills h3{
+    font-size:11.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);
+    margin:0 0 14px;font-weight:600;
+  }
+  .skills ul{list-style:none;margin:0;padding:0}
+  .skills li{padding:9px 0;border-top:1px solid var(--line);font-size:15.5px;line-height:1.4}
+  .skills li:first-child{border-top:none;padding-top:0}
+  .skills li span{color:var(--muted);font-size:13.5px;display:block;margin-top:2px}
+
+  /* experience */
+  .job{display:grid;grid-template-columns:158px 1fr;gap:26px;padding:26px 0;border-top:1px solid var(--line)}
+  .job:first-of-type{border-top:none;padding-top:0}
+  .when{font-family:var(--mono);font-size:12.5px;color:var(--muted);line-height:1.5;padding-top:4px}
+  .role{font-weight:650;font-size:17.5px;margin:0 0 2px}
+  .org{color:var(--muted);font-size:15px;margin:0 0 10px}
+  .job ul{margin:0;padding-left:18px}
+  .job li{margin:0 0 5px;font-size:15.5px;line-height:1.55;color:#2f383e}
+  .job li::marker{color:#a9b4b8}
+
+  /* certificates */
+  .cert{display:grid;grid-template-columns:1fr auto;gap:18px;align-items:baseline;padding:16px 0;border-top:1px solid var(--line)}
+  .cert:first-of-type{border-top:none;padding-top:0}
+  .cert .name{font-size:16px;font-weight:600;line-height:1.4}
+  .cert .iss{color:var(--muted);font-size:14px}
+  .cert .date{font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:nowrap;text-align:right}
+  .cert .date .prog{color:var(--accent);font-weight:600}
+
+  /* education */
+  .edu{display:grid;grid-template-columns:158px 1fr;gap:26px}
+  .edu .school{font-size:19px;font-weight:650;margin:0 0 4px}
+  .edu .detail{color:var(--muted);margin:0}
+
+  /* contact */
+  .contact{background:#111619;color:#eee9e2;padding:clamp(52px,7vw,86px) 0}
+  .contact .kicker{color:#8fc0bd}
+  .contact h2{font-family:var(--serif);font-size:clamp(30px,4.4vw,46px);color:#fff;margin:0 0 18px;letter-spacing:-.02em}
+  .contact .mail{
+    font-family:var(--serif);font-size:clamp(20px,3vw,28px);color:#fff;
+    border-bottom:1px solid #4c5a60;padding-bottom:3px;
+  }
+  .contact .mail:hover{text-decoration:none;border-color:#fff}
+  .contact .row{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:26px;font-size:15px;color:#b6c0c4}
+  .contact .row a{color:#dfe8ea}
+  footer{padding:22px 0 34px;background:#111619;border-top:1px solid #232b2f;color:#7d8b90;font-size:13px}
+  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+  @media (max-width:860px){
+    .wrap{padding:0 20px}
+    .proj-grid,.wide,.skills,.hero-grid{grid-template-columns:1fr}
+    .glance{margin-top:8px}
+    .glance dd{text-align:right}
+    .job,.edu{grid-template-columns:1fr;gap:10px}
+    .when{padding-top:0}
+    .topnav a:not(.mail){display:none}
+    body{font-size:16px}
+    .about p{font-size:17px}
+  }
+  @media (max-width:520px){
+    .cert{grid-template-columns:1fr;gap:4px}
+    .cert .date{text-align:left}
+  }
+  @media print{
+    .topbar,.actions{display:none}
+    body{background:#fff}
+    .card,.wide,.contact{break-inside:avoid}
+  }
+  /* case study page */
+  .article{max-width:840px}
+  .back{display:inline-block;margin:0 0 6px;font-size:14.5px;font-weight:600}
+  .cs-head{padding:clamp(30px,5vw,56px) 0 clamp(20px,3vw,32px)}
+  .cs-head h1{font-size:clamp(34px,5.4vw,56px);line-height:1.02;margin:0 0 20px}
+  .cs-head .lede{max-width:44ch}
+  .cs-meta{margin:28px 0 0;border-top:1px solid var(--line);max-width:620px}
+  .cs-meta div{display:flex;justify-content:space-between;align-items:baseline;gap:18px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .cs-meta dt{color:var(--muted);font-size:12px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+  .cs-meta dd{margin:0;text-align:right;font-size:15px;line-height:1.4}
+  .cs-sec{padding:clamp(32px,5vw,54px) 0;border-top:1px solid var(--line)}
+  .cs-sec:first-of-type{border-top:none}
+  .cs-sec p{margin:0 0 16px;font-size:17.5px;max-width:66ch}
+  .cs-sec p:last-child{margin-bottom:0}
+  .cs-sec h3{font-size:15.5px;letter-spacing:0;margin:28px 0 10px;color:var(--ink)}
+  .cs-sec h3:first-of-type{margin-top:0}
+  .cs-sec ul{margin:0 0 18px;padding-left:20px;max-width:66ch}
+  .cs-sec ul:last-child{margin-bottom:0}
+  .cs-sec li{margin:0 0 7px;font-size:16.5px;line-height:1.55;color:#2f383e}
+  .cs-sec li::marker{color:#a9b4b8}
+  .cs-code{
+    background:#0f1e25;color:#dfe8ea;border-radius:14px;padding:20px 22px;overflow-x:auto;
+    font-family:var(--mono);font-size:12.5px;line-height:1.65;margin:0 0 20px;
+  }
+  .cs-code .cap{display:block;font-family:var(--sans);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#7e959c;margin-bottom:12px}
+  .cs-code pre{margin:0;font:inherit;white-space:pre}
+  .cs-code .kw{color:#7fd1c4}
+  .cs-code .fn{color:#f0c987}
+  .cs-code .cm{color:#6b838b}
+  .findings{list-style:none;padding:0;margin:0}
+  .findings li{display:grid;grid-template-columns:auto 1fr;gap:16px;padding:16px 0;border-top:1px solid var(--line);font-size:17px;line-height:1.5}
+  .findings li:first-child{border-top:none;padding-top:0}
+  .findings .n{font-family:var(--mono);font-size:12px;color:var(--accent);padding-top:5px}
+  .cs-back{margin:36px 0 0}
+  @media (max-width:520px){
+    .cs-meta div{flex-direction:column;gap:2px}
+    .cs-meta dd{text-align:left}
+    .cs-code{font-size:11.5px;padding:16px 16px}
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="wrap">
+    <a class="brand" href="index.html">Mohamed Ibrahem</a>
+    <nav class="topnav">
+      <a href="index.html#work">Work</a>
+      <a href="index.html#skills">Skills</a>
+      <a href="index.html#experience">Experience</a>
+      <a href="index.html#education">Education</a>
+      <a class="mail" href="mailto:mohamedebrahembader8@gmail.com">Email me</a>
+    </nav>
+  </div>
+</div>
+
+<main>
+  <div class="wrap">
+    <div class="article">
+
+      <header class="cs-head">
+        <a class="back" href="index.html">&larr; Back to portfolio</a>
+        <p class="kicker" style="margin-top:18px">Case study &middot; SQL</p>
+        <h1>Global tech layoffs analysis</h1>
+        <p class="lede">A full SQL workflow on a global layoffs dataset: cleaning, standardising and exploring it in MySQL, then reading what the numbers say.</p>
+        <dl class="cs-meta">
+          <div><dt>Work</dt><dd>Data cleaning and exploratory analysis</dd></div>
+          <div><dt>Tools</dt><dd>SQL (MySQL), CSV dataset</dd></div>
+          <div><dt>Date</dt><dd>September 2025</dd></div>
+        </dl>
+        <div class="actions">
+          <a class="btn solid" href="https://github.com/MhamedIbrahim/SQL-Project/tree/main" target="_blank" rel="noopener">Code on GitHub</a>
+          <a class="btn" href="index.html#work">All work</a>
+        </div>
+      </header>
+
+      <section class="cs-sec" id="question">
+        <div class="sec-head"><span class="num">01</span><h2>The question</h2><span class="rule"></span></div>
+        <p>The dataset lists company layoffs worldwide: which company cut staff, how many people, what share of the company, in which country and industry, at what funding stage, and how much money the company had raised. It arrives as a raw CSV, so before any question can be answered the table has to be trustworthy.</p>
+        <p>The analysis was built around three questions: which industries and countries took the largest share of the layoffs, how the layoffs moved over time, and what relationship the numbers show between money raised and people let go.</p>
+      </section>
+
+      <section class="cs-sec" id="data">
+        <div class="sec-head"><span class="num">02</span><h2>The data</h2><span class="rule"></span></div>
+        <p>One CSV, loaded into one MySQL table called <code>layoffs</code>, with nine columns:</p>
+        <ul>
+          <li><strong>company</strong>, <strong>location</strong>, <strong>industry</strong>, <strong>country</strong>, <strong>stage</strong> &mdash; who and where the company is.</li>
+          <li><strong>total_laid_off</strong> and <strong>percentage_laid_off</strong> &mdash; how many people, and what share of the company.</li>
+          <li><strong>date</strong> &mdash; when the layoff was reported.</li>
+          <li><strong>funds_raised_millions</strong> &mdash; how much money the company had raised.</li>
+        </ul>
+        <p>Nothing is cleaned in the original table. A working copy, <code>layoffs2</code>, is created with the same columns plus a helper column for duplicates, and every change happens there so the raw data stays intact and the cleaning can be checked step by step.</p>
+      </section>
+
+      <section class="cs-sec" id="cleaning">
+        <div class="sec-head"><span class="num">03</span><h2>Cleaning</h2><span class="rule"></span></div>
+
+        <h3>Duplicates</h3>
+        <p>Two rows that match on every business column are the same record. <code>ROW_NUMBER()</code> over a <code>PARTITION BY</code> of those columns numbers each group of identical rows: the first record gets 1, and any repeats get 2, 3 and up. Everything above 1 is a duplicate.</p>
+        <div class="cs-code"><span class="cap">Flag duplicate rows</span><pre><span class="kw">SELECT</span> *,
+  <span class="fn">ROW_NUMBER</span>() <span class="kw">OVER</span> (
+    <span class="kw">PARTITION BY</span> company, location, industry, total_laid_off,
+      percentage_laid_off, `date`, stage, country, funds_raised_millions
+  ) <span class="kw">AS</span> duplication
+<span class="kw">FROM</span> layoffs2
+<span class="kw">WHERE</span> duplication &gt; 1;</pre></div>
+        <p>The rows the flag catches are deleted from the working copy, which leaves one row per real layoff event.</p>
+
+        <h3>Blanks and nulls</h3>
+        <p>Empty industry values are first set to <code>NULL</code>, then filled from another row of the same company where the industry is known. A company appears in several rows and does not carry its industry on every one of them, so the missing value can be recovered from a row that has it.</p>
+        <div class="cs-code"><span class="cap">Fill a missing industry from the same company</span><pre><span class="kw">UPDATE</span> layoffs2 t1
+<span class="kw">JOIN</span> layoffs2 t2 <span class="kw">ON</span> t1.company = t2.company
+<span class="kw">SET</span> t1.industry = t2.industry
+<span class="kw">WHERE</span> (t1.industry <span class="kw">IS NULL</span> <span class="kw">OR</span> t1.industry = '')
+  <span class="kw">AND</span> t2.industry <span class="kw">IS NOT NULL</span>;</pre></div>
+
+        <h3>Standardising</h3>
+        <p>The same value arrives written in several ways, so each one is normalised to a single form:</p>
+        <ul>
+          <li>Trailing periods trimmed from country names.</li>
+          <li>Broken characters repaired in industry names &mdash; a mojibake value such as <code>Malm&Atilde;&para;</code> set back to <code>Malmo</code>.</li>
+          <li>Stray punctuation removed, for example <code>Crypto&amp;</code> to <code>Crypto</code>.</li>
+          <li>Dates converted from text to a real date, so the column can be grouped by year and month.</li>
+        </ul>
+        <div class="cs-code"><span class="cap">Dates: text to a real DATE column</span><pre><span class="kw">UPDATE</span> layoffs2
+<span class="kw">SET</span> `date` = <span class="fn">STR_TO_DATE</span>(`date`, '%m/%d/%Y');
+
+<span class="kw">ALTER TABLE</span> layoffs2
+<span class="kw">MODIFY</span> `date` <span class="kw">DATE</span>;</pre></div>
+
+        <h3>Dropping what isn't needed</h3>
+        <p>A row where both <code>total_laid_off</code> and <code>percentage_laid_off</code> are empty has no measure to analyse, so it is deleted. The duplication helper column has done its job by then and is dropped as well, which leaves a clean table with exactly the columns the analysis uses.</p>
+      </section>
+
+      <section class="cs-sec" id="analysis">
+        <div class="sec-head"><span class="num">04</span><h2>Analysis</h2><span class="rule"></span></div>
+        <p>With a clean table the queries move from single measures to groupings:</p>
+        <ul>
+          <li>The largest single layoff event, by headcount and by percentage of the company.</li>
+          <li>Total laid off by company, by industry and by country.</li>
+          <li>The period the data covers, and totals by year and by month, to see the shape of the trend.</li>
+          <li>Company totals per year, ranked with <code>DENSE_RANK()</code>, so the top ten companies of each year can be pulled out and compared.</li>
+          <li>Companies read alongside their funding stage and money raised, to see how layoffs and fundraising sit together.</li>
+        </ul>
+        <div class="cs-code"><span class="cap">Top ten companies per year by total layoffs</span><pre><span class="kw">WITH</span> company_year <span class="kw">AS</span> (
+  <span class="kw">SELECT</span> company, <span class="fn">YEAR</span>(`date`) <span class="kw">AS</span> years, <span class="fn">SUM</span>(total_laid_off) <span class="kw">AS</span> total_laid_off
+  <span class="kw">FROM</span> layoffs2
+  <span class="kw">GROUP BY</span> company, <span class="fn">YEAR</span>(`date`)
+)
+<span class="kw">SELECT</span> *
+<span class="kw">FROM</span> (
+  <span class="kw">SELECT</span> company, years, total_laid_off,
+    <span class="fn">DENSE_RANK</span>() <span class="kw">OVER</span> (<span class="kw">PARTITION BY</span> years <span class="kw">ORDER BY</span> total_laid_off <span class="kw">DESC</span>) <span class="kw">AS</span> company_rank
+  <span class="kw">FROM</span> company_year
+  <span class="kw">WHERE</span> years <span class="kw">IS NOT NULL</span>
+) ranked
+<span class="kw">WHERE</span> company_rank &lt;= 10
+<span class="kw">ORDER BY</span> years, company_rank;</pre></div>
+      </section>
+
+      <section class="cs-sec" id="findings">
+        <div class="sec-head"><span class="num">05</span><h2>Findings</h2><span class="rule"></span></div>
+        <ol class="findings">
+          <li><span class="n">01</span><span>Startups in the consumer tech sector showed the highest layoff rates, despite significant fundraising.</span></li>
+          <li><span class="n">02</span><span>The U.S. and India were the most impacted countries in terms of total layoffs.</span></li>
+          <li><span class="n">03</span><span>Peak layoff periods aligned with global economic slowdowns.</span></li>
+        </ol>
+        <p style="margin-top:20px">The queries behind each of these are in the exploration file in the repo, so any figure can be re-run against the cleaned table.</p>
+      </section>
+
+      <section class="cs-sec" id="next">
+        <div class="sec-head"><span class="num">06</span><h2>What I'd do next</h2><span class="rule"></span></div>
+        <p>The cleaned table is ready for a second layer: a dashboard. Layoffs by industry, country and month are the same shape as the Tableau work in the rest of this portfolio, and putting them on one screen would make the comparison readable at a glance instead of one query at a time.</p>
+        <p>The cleaning is written as a sequence of scripts, so the whole analysis can be repeated on a refreshed dataset as newer layoff figures are published.</p>
+      </section>
+
+      <p class="cs-back"><a class="back" href="index.html">&larr; Back to portfolio</a></p>
+
+    </div>
+  </div>
+</main>
+
+<section class="contact" id="contact">
+  <div class="wrap">
+    <p class="kicker">Contact</p>
+    <h2>Happy to talk data.</h2>
+    <a class="mail" href="mailto:mohamedebrahembader8@gmail.com">mohamedebrahembader8@gmail.com</a>
+    <div class="row">
+      <span>Cairo, Egypt</span>
+      <a href="tel:+201018725788">+20 101 872 5788</a>
+      <a href="https://www.linkedin.com/in/mohamed-ibrahem-45100930a" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://github.com/MhamedIbrahim" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://public.tableau.com/app/profile/mohamed.ibrahem8282/viz/SalesTableauDashboard_17639143422330/SalesDashboard" target="_blank" rel="noopener">Tableau Public</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>&copy; 2026 Mohamed Ibrahem</span>
+    <span>Commerce student &middot; data analyst</span>
+  </div>
+</footer>
+
+</body>
+</html>
